@@ -7,8 +7,9 @@
   ./build.ps1 -Targets Windows    # just one
   ./build.ps1 -Targets Android -Install   # build + install on the first connected adb device
 
-  Output goes to build/<platform>/. A picturesque.example.cfg is copied next to
-  each build; rename it to picturesque.cfg and adjust paths for that device.
+  Output goes to build/<platform>/ (Linux is a single Picturesque.AppImage,
+  packaged through WSL). picturesque.example.cfg, and your local picturesque.cfg
+  if present, are copied next to each build; adjust paths for that device.
 #>
 param(
     [ValidateSet("Windows", "Linux", "Android")]
@@ -68,16 +69,33 @@ if ($Targets -contains "Android") {
 }
 
 # 3. Export
-$out = @{ Windows = "build/windows/Picturesque.exe"; Linux = "build/linux/Picturesque.x86_64"; Android = "build/android/Picturesque.apk" }
+$out = @{ Windows = "build/windows/Picturesque.exe"; Linux = "build/linux/Picturesque.AppImage"; Android = "build/android/Picturesque.apk" }
 foreach ($t in $Targets) {
     $dest = Join-Path $root $out[$t]
-    New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+    $outDir = Split-Path $dest
+    New-Item -ItemType Directory -Force $outDir | Out-Null
+    # Linux: export the raw binary to a staging dir, then package it as an AppImage below.
+    $exportTo = if ($t -eq "Linux") { Join-Path $root "build/linux-stage/Picturesque.x86_64" } else { $dest }
+    New-Item -ItemType Directory -Force (Split-Path $exportTo) | Out-Null
+    Remove-Item $exportTo -ErrorAction SilentlyContinue
     # Desktop builds are release builds; Android uses the debug keystore (personal use).
     $mode = if ($t -eq "Android") { "--export-debug" } else { "--export-release" }
     Write-Host "`n=== $t ==="
-    & $Godot --headless --path $root $mode $t $dest 2>&1 | Where-Object { $_ -match "ERROR|WARNING|error:" -and $_ -notmatch "ObjectDB|resources still in use" }
-    if (-not (Test-Path $dest)) { throw "$t export failed" }
-    Copy-Item "$root\picturesque.example.cfg" (Split-Path $dest) -Force
+    & $Godot --headless --path $root $mode $t $exportTo 2>&1 | Where-Object { $_ -match "ERROR|WARNING|error:" -and $_ -notmatch "ObjectDB|resources still in use" }
+    if (-not (Test-Path $exportTo)) { throw "$t export failed" }
+
+    if ($t -eq "Linux") {
+        # appimagetool is Linux-only; run the packaging script through WSL.
+        if (-not (Get-Command wsl -ErrorAction SilentlyContinue)) { throw "WSL is required to build the Linux AppImage" }
+        $toWsl = { param($p) (wsl wslpath -a ($p.Replace("\", "/"))).Trim() }
+        Remove-Item $dest -ErrorAction SilentlyContinue
+        wsl bash (& $toWsl "$root\tools\make-appimage.sh") (& $toWsl $exportTo) (& $toWsl "$root\icon.svg") (& $toWsl $dest)
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $dest)) { throw "AppImage packaging failed" }
+        Remove-Item -Recurse -Force (Split-Path $exportTo)
+    }
+
+    Copy-Item "$root\picturesque.example.cfg" $outDir -Force
+    if (Test-Path "$root\picturesque.cfg") { Copy-Item "$root\picturesque.cfg" $outDir -Force }
     "{0}  {1:N1} MB" -f $dest, ((Get-Item $dest).Length / 1MB)
 }
 

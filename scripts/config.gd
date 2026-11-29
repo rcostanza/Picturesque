@@ -5,9 +5,10 @@ extends RefCounted
 ## Lookup order for the config file:
 ##   1. --config=<path> command line argument
 ##   2. PICTURESQUE_CONFIG environment variable
-##   3. picturesque.cfg next to the executable (portable mode) / project folder in the editor
+##   3. picturesque.cfg next to the executable / AppImage (portable mode) / project folder in the editor
 ##   4. Android: /sdcard/Picturesque/picturesque.cfg
-##   5. user://picturesque.cfg
+##   5. Linux: $XDG_DATA_HOME/picturesque/picturesque.cfg (default ~/.local/share/picturesque/)
+##   6. user://picturesque.cfg
 ##
 ## Value precedence: picturesque.cfg > ES-DE's es_settings.xml (inherited) > DEFAULTS.
 
@@ -55,6 +56,8 @@ static var DEFAULTS := {
 		"font_bold": "",
 		"ui_scale": 100,  # percent: text and the components around it
 		"show_button_guide": true,  # the button prompts along the bottom
+		"taco_mode": 0,  # portrait: percent of the screen bottom kept black (GameSir Taco-style controllers); 0 = off
+		"overscan": 0,  # percent of the screen kept empty on each edge (CRT TVs); 0 = off
 		#"background": Color("121212"),
 		"background": Color("000000"),
 		"wallpaper": "",
@@ -106,6 +109,10 @@ func load_config() -> void:
 		loaded = err == OK
 		if not loaded:
 			push_error("Picturesque: failed to parse %s (error %d)" % [path, err])
+	if loaded:
+		print("Picturesque: config %s" % path)
+	else:
+		print("Picturesque: no config file found (would use %s); using defaults" % path)
 	_apply_esde_defaults()
 
 
@@ -215,6 +222,11 @@ static func _set_line(lines: PackedStringArray, section: String, key: String, en
 static func app_dir() -> String:
 	if OS.has_feature("editor"):
 		return ProjectSettings.globalize_path("res://")
+	# Inside an AppImage the binary lives in a read-only /tmp mount; "next to the
+	# executable" means next to the .AppImage file itself.
+	var appimage := OS.get_environment("APPIMAGE")
+	if appimage != "":
+		return appimage.get_base_dir()
 	return OS.get_executable_path().get_base_dir()
 
 
@@ -252,6 +264,11 @@ func _find_config_path() -> String:
 		candidates.append("/sdcard/Picturesque/picturesque.cfg")
 	else:
 		candidates.append(app_dir().path_join("picturesque.cfg"))
+	if OS.get_name() == "Linux":
+		var data_home := OS.get_environment("XDG_DATA_HOME")
+		if data_home == "":
+			data_home = home_dir().path_join(".local/share")
+		candidates.append(data_home.path_join("picturesque/picturesque.cfg"))
 	candidates.append(ProjectSettings.globalize_path("user://picturesque.cfg"))
 	for c in candidates:
 		if FileAccess.file_exists(c):
@@ -277,8 +294,7 @@ func _apply_esde_defaults() -> void:
 	if es.has("ROMDirectory") and es["ROMDirectory"] != "":
 		_inherit("paths", "roms", es["ROMDirectory"])
 	else:
-		# ES-DE's own default when the setting was never changed.
-		_inherit("paths", "roms", "/storage/emulated/0/ROMs" if OS.get_name() == "Android" else "~/ROMs")
+		_inherit("paths", "roms", _guess_rom_dir(home, str(es.get("MediaDirectory", ""))))
 	var m: String = es.get("MediaDirectory", "")
 	_inherit("paths", "media", m if m != "" else home.path_join("downloaded_media"))
 	_inherit_theme_dir(home, es)
@@ -346,6 +362,29 @@ func _inherit_theme_dir(home: String, es: Dictionary) -> void:
 		if DirAccess.dir_exists_absolute(d.path_join(name)):
 			_inherit("paths", "theme_dir", d.path_join(name))
 			return
+
+
+## ES-DE's Android app keeps ROMDirectory in its private storage, so it is often
+## missing from es_settings.xml. Probe where it is likely to be instead of
+## assuming ES-DE's default.
+func _guess_rom_dir(home: String, media_dir: String) -> String:
+	var android := OS.get_name() == "Android"
+	var root := "/storage/emulated/0" if android else home_dir()
+	var cands: Array[String] = []
+	# An explicitly moved media folder usually sits next to the ROMs,
+	# e.g. Emulation/Media + Emulation/Roms.
+	media_dir = expand(media_dir)
+	if media_dir != "" and not media_dir.begins_with(home):
+		var parent := media_dir.get_base_dir()
+		for n in ["Roms", "ROMs", "roms"]:
+			cands.append(parent.path_join(n))
+	cands.append(root.path_join("ROMs"))  # ES-DE's default
+	for n in ["Emulation/Roms", "Emulation/ROMs", "Emulation/roms", "roms"]:
+		cands.append(root.path_join(n))
+	for c in cands:
+		if DirAccess.dir_exists_absolute(c):
+			return c
+	return root.path_join("ROMs")
 
 
 func _inherit(section: String, key: String, value: Variant) -> void:

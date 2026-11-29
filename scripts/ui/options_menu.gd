@@ -6,7 +6,8 @@ extends Control
 
 signal closed
 signal edit_requested(game: PGame)
-## A setting changed (preview); key is "button_guide", "opacity" or "ui_scale".
+## A setting changed (preview); key is "button_guide", "opacity",
+## "ui_scale", "grid_columns" or "taco_mode".
 signal setting_changed(key: String)
 signal message(text: String)
 
@@ -18,11 +19,13 @@ const SORT_LABELS := {
 	"genre": "Genre",
 }
 const ORDER_LABELS := {"ascending": "Ascending", "descending": "Descending"}
-const SETTING_ROWS := ["button_guide", "opacity", "ui_scale"]
+const SETTING_ROWS := ["button_guide", "opacity", "ui_scale", "grid_columns", "taco_mode"]
 const UI_SCALE_MIN := 50
 const UI_SCALE_MAX := 200
 const UI_SCALE_STEP := 5
 const OPACITY_STEP := 10
+const TACO_STEP := 1
+const GRID_COLUMNS_MAX := 10  # same upper bound as PStyle.columns() in auto mode
 
 var system: PSystem
 var game: PGame
@@ -51,6 +54,8 @@ func open(s: PSystem, g: PGame) -> void:
 		["button_guide", "Show button guide"],
 		["opacity", "Background opacity"],
 		["ui_scale", "UI scale"],
+		["grid_columns", "Grid columns"],
+		["taco_mode", "Taco mode (portrait)"],
 		["close", "Close"],
 	])
 	_cursor = 0
@@ -79,7 +84,7 @@ func handle(action: String) -> void:
 				"close":
 					P.sounds.play("back")
 					_close()
-				"opacity", "ui_scale":
+				"opacity", "ui_scale", "grid_columns", "taco_mode":
 					pass  # left / right only; accept would wrap around unexpectedly
 				_:
 					if _cycle(1):
@@ -111,6 +116,15 @@ func _cycle(dir: int) -> bool:
 			_settings["theme/show_button_guide"] = P.style.show_button_guide
 			setting_changed.emit("button_guide")
 			return true
+		"taco_mode":
+			# Off, 1%, 2%, ... of the screen bottom left black in portrait.
+			var next := clampi(_step(P.style.taco_mode, dir, TACO_STEP), 0, PStyle.TACO_MAX)
+			if next == P.style.taco_mode:
+				return false
+			P.style.taco_mode = next
+			_settings["theme/taco_mode"] = next
+			setting_changed.emit("taco_mode")
+			return true
 		"opacity":
 			var pct := roundi(P.style.wallpaper_opacity * 100.0)
 			var next := clampi(_step(pct, dir, OPACITY_STEP), 0, 100)
@@ -128,6 +142,22 @@ func _cycle(dir: int) -> bool:
 			P.style.ui_scale = next / 100.0
 			_settings["theme/ui_scale"] = next
 			setting_changed.emit("ui_scale")
+			return true
+		"grid_columns":
+			# Auto (-1), then 2..GRID_COLUMNS_MAX; stepping left from 2 goes back to Auto.
+			var cur := P.style.grid_columns
+			var next := -1
+			if cur <= 0:
+				next = 2 if dir > 0 else -1
+			else:
+				next = clampi(cur + dir, 1, GRID_COLUMNS_MAX)
+				if next < 2:
+					next = -1
+			if next == cur:
+				return false
+			P.style.grid_columns = next
+			_settings["theme/grid_columns"] = next
+			setting_changed.emit("grid_columns")
 			return true
 		_:
 			return false
@@ -170,20 +200,25 @@ func _value_text(kind: String) -> String:
 		"sort": return SORT_LABELS.get(_sort, _sort)
 		"order": return ORDER_LABELS.get(_order, _order)
 		"button_guide": return "On" if P.style.show_button_guide else "Off"
+		"taco_mode": return "%d%%" % P.style.taco_mode if P.style.taco_mode > 0 else "Off"
 		"opacity": return "%d%%" % roundi(P.style.wallpaper_opacity * 100.0)
 		"ui_scale": return "%d%%" % _scale_pct()
+		"grid_columns":
+			if P.style.grid_columns > 0:
+				return str(P.style.grid_columns)
+			return "Auto (%d)" % P.style.columns()
 	return ""
 
 
 func _draw() -> void:
 	var W := size.x
-	var H := size.y
+	var H := P.style.ref_h(size)
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
 	var fsz := P.style.fs(0.028, H)
 	var row_h := fsz * 2.1
-	var pw := minf(W * 0.95, P.style.u(0.48, W))
+	var pw := minf(W * 0.95, P.style.u(0.48, P.style.ref_w(size)))
 	var ph := row_h * (_rows.size() + 1.6)
-	var panel := Rect2((W - pw) / 2.0, (H - ph) / 2.0, pw, ph)
+	var panel := Rect2((W - pw) / 2.0, (size.y - ph) / 2.0, pw, ph)
 	PDraw.rounded_box(self, panel, Color(P.style.panel, 0.98), P.style.u(0.02, H), P.style.u(0.02, H))
 	var font := P.style.bold
 	var title := "OPTIONS" if system == null else system.display_name().to_upper() + " OPTIONS"

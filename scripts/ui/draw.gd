@@ -172,4 +172,8 @@ static func shoulder(ci: CanvasItem, c: Vector2, s: float, col: Color, label: St
 	rounded_box(ci, r, col, s * 0.25)
 	var fsz := int(s * 0.55)
 	var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
+	if tw > r.size.x * 0.88:
+		# Longer labels ("L2R2") shrink to fit the pill.
+		fsz = maxi(6, int(fsz * r.size.x * 0.88 / tw))
+		tw = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
 	ci.draw_string(font, Vector2(c.x - tw / 2, c.y + fsz * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color(0, 0, 0, 0.85))

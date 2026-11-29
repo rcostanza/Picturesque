@@ -102,7 +102,7 @@ func _layout() -> void:
 	_cell = grid_w / cols
 	_tile = _cell * 0.9
 	_grid_x = (size.x - grid_w) / 2.0
-	_grid_top = size.y * 0.12
+	_grid_top = P.style.ref_h(size) * 0.12
 	var radius := _tile * P.style.tile_radius * 2.0
 	_material.set_shader_parameter("rect_size", Vector2(_tile, _tile))
 	_material.set_shader_parameter("radius", radius)
@@ -114,7 +114,7 @@ func _layout() -> void:
 		t.pivot_offset = t.size / 2.0
 		t.position = Vector2(_grid_x + col * _cell + (_cell - _tile) / 2.0, _grid_top + row * _cell + (_cell - _tile) / 2.0)
 		var fb: Label = t.get_node("Fallback")
-		fb.add_theme_font_size_override("font_size", P.style.fs(0.03, size.y))
+		fb.add_theme_font_size_override("font_size", P.style.fs(0.03, P.style.ref_h(size)))
 	_update_selection()
 	_update_scroll_target()
 
@@ -157,7 +157,7 @@ func _update_scroll_target() -> void:
 	var cols := P.style.columns()
 	var rows := ceili(float(entries.size()) / cols)
 	var row := cursor / cols
-	var visible_h := size.y * 0.72
+	var visible_h := size.y - P.style.ref_h(size) * 0.28  # 0.72 of the height in landscape
 	var content_h := rows * _cell
 	var max_scroll := maxf(0.0, content_h - visible_h)
 	# Keep the selected row roughly in the middle of the grid area.
@@ -183,8 +183,9 @@ func _draw() -> void:
 	if cursor >= entries.size():
 		return
 	var s := entries[cursor]
-	var fsz := P.style.fs(0.036, size.y)
-	var y := size.y - P.style.u(0.048, size.y)
+	var R := P.style.ref_h(size)
+	var fsz := P.style.fs(0.036, R)
+	var y := size.y - P.style.u(0.048, R)
 	var x := size.x * 0.03
 	PDraw.icon(self, "games", Vector2(x + fsz * 0.55, y), fsz * 0.95, Color(P.style.text, 0.8))
 	var count := str(s.game_count()) if s.loaded else "…"
@@ -243,8 +244,8 @@ func handle(action: String) -> bool:
 	match action:
 		"p_up": move(Vector2i(0, -1))
 		"p_down": move(Vector2i(0, 1))
-		"p_left": move(Vector2i(-1, 0))
-		"p_right": move(Vector2i(1, 0))
+		"p_left", "p_prev_system": move(Vector2i(-1, 0))
+		"p_right", "p_next_system": move(Vector2i(1, 0))
 		"p_page_up":
 			cursor = 0
 			_update_selection(); _update_scroll_target()

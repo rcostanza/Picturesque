@@ -44,7 +44,7 @@ func _focus_first() -> void:
 
 
 func _build() -> void:
-	var H := get_viewport_rect().size.y
+	var H := P.style.ref_h(get_parent_area_size())
 	var fsz := P.style.fs(0.026, H)
 	theme = _make_theme(fsz)
 
@@ -55,7 +55,7 @@ func _build() -> void:
 
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(minf(size.x * 0.95, P.style.u(0.62, size.x)), 0)
+	panel.custom_minimum_size = Vector2(minf(size.x * 0.95, P.style.u(0.62, P.style.ref_w(size))), 0)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(P.style.panel, 0.98)
 	sb.set_corner_radius_all(int(P.style.u(0.02, H)))
@@ -109,12 +109,12 @@ func _build() -> void:
 	box.add_child(buttons)
 	_save_btn = Button.new()
 	_save_btn.text = "SAVE"
-	_save_btn.custom_minimum_size.x = P.style.u(0.12, size.x)
+	_save_btn.custom_minimum_size.x = P.style.u(0.12, P.style.ref_w(size))
 	_save_btn.pressed.connect(_save)
 	buttons.add_child(_save_btn)
 	var cancel := Button.new()
 	cancel.text = "CANCEL"
-	cancel.custom_minimum_size.x = P.style.u(0.12, size.x)
+	cancel.custom_minimum_size.x = P.style.u(0.12, P.style.ref_w(size))
 	cancel.pressed.connect(_cancel)
 	buttons.add_child(cancel)
 	_save_btn.focus_neighbor_right = cancel.get_path()
@@ -157,7 +157,7 @@ func _add_desc(grid: GridContainer, value: String) -> void:
 	te.text = value
 	te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	te.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	te.custom_minimum_size.y = P.style.u(0.14, get_viewport_rect().size.y)
+	te.custom_minimum_size.y = P.style.u(0.14, P.style.ref_h(get_parent_area_size()))
 	# Let up/down leave the box at its first/last line, like the other fields.
 	te.gui_input.connect(func(e: InputEvent) -> void:
 		if e.is_action_pressed("ui_down") and te.get_caret_line() >= te.get_line_count() - 1:
@@ -186,7 +186,7 @@ func _add_rating(grid: GridContainer, value: float) -> void:
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(slider)
 	_rating_label = Label.new()
-	_rating_label.custom_minimum_size.x = P.style.u(0.05, get_viewport_rect().size.x)
+	_rating_label.custom_minimum_size.x = P.style.u(0.05, P.style.ref_w(get_parent_area_size()))
 	_rating_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(_rating_label)
 	slider.value_changed.connect(func(v: float) -> void: _rating_label.text = "%.1f / 5" % v)
@@ -199,7 +199,7 @@ func _make_theme(fsz: int) -> Theme:
 	var t := Theme.new()
 	t.default_font = P.style.bold
 	t.default_font_size = fsz
-	var H := get_viewport_rect().size.y
+	var H := P.style.ref_h(get_parent_area_size())
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = P.style.pill
 	normal.set_corner_radius_all(int(P.style.u(0.008, H)))

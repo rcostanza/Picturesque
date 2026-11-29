@@ -2,7 +2,7 @@ extends Control
 ## Root controller: builds the UI, routes input, handles launching.
 
 const DIR_ACTIONS := ["p_up", "p_down", "p_left", "p_right", "p_page_up", "p_page_down"]
-const BUTTON_ACTIONS := ["p_accept", "p_back", "p_favorite", "p_random", "p_menu", "p_quit", "p_fullscreen", "p_home", "p_end", "p_rescan"]
+const BUTTON_ACTIONS := ["p_accept", "p_back", "p_favorite", "p_random", "p_menu", "p_quit", "p_fullscreen", "p_home", "p_end", "p_rescan", "p_prev_system", "p_next_system"]
 const REPEAT_DELAY := 0.38
 const REPEAT_RATE := 0.075
 const REPEAT_RATE_FAST := 0.035
@@ -35,6 +35,8 @@ func _ready() -> void:
 	DisplayServer.window_set_title("Picturesque")
 	if not P.config.get_value("general", "fullscreen"):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	else:
+		_reassert_fullscreen()
 	_build_ui()
 	P.library.all_loaded.connect(_on_all_loaded)
 	P.library.system_changed.connect(_on_system_changed)
@@ -53,6 +55,23 @@ func _ready() -> void:
 		_show_toast("Grant \"All files access\", then restart Picturesque", 10.0)
 	elif not P.config.loaded and str(P.config.get_value("paths", "esde_home")) == "":
 		_show_toast("ES-DE not found and no picturesque.cfg (looked for %s)" % P.config.path, 8.0)
+
+
+## Desktop Linux window managers (GNOME/Mutter, KWin...) often turn the fullscreen request
+## made at window creation, before the window is mapped, into a plain maximize. Ask again once
+## the window is actually up. Gamescope already handles this, so it's left alone.
+func _reassert_fullscreen() -> void:
+	if OS.get_name() != "Linux" or OS.has_environment("GAMESCOPE_WAYLAND_DISPLAY"):
+		return
+	await get_tree().create_timer(0.25).timeout
+	var screen := DisplayServer.window_get_current_screen()
+	if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN \
+			and DisplayServer.window_get_size() == DisplayServer.screen_get_size(screen):
+		return
+	# Godot may believe it's already fullscreen while the WM only maximized it, which
+	# would make a plain set_mode a no-op: drop to windowed first so the request is re-sent.
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 
 func _build_ui() -> void:
@@ -167,13 +186,15 @@ func _build_launch_overlay() -> void:
 
 func _show_launch_overlay(g: PGame) -> void:
 	var W := _content.size.x
-	var H := _content.size.y
+	var H := P.style.ref_h(_content.size)
+	var top := (_content.size.y - H) / 2.0  # centred band in portrait
 	# "LAUNCHING" above the game's logo; the name stands in when there is no logo.
 	var title_fs := P.style.fs(0.035, H)
 	_launch_title.add_theme_font_size_override("font_size", title_fs)
-	_launch_title.position = Vector2(0, H * 0.26)
+	_launch_title.position = Vector2(0, top + H * 0.26)
 	_launch_title.size = Vector2(W, title_fs * 1.4)
-	var logo_box := Rect2(W * 0.3, H * 0.34, W * 0.4, H * 0.32)
+	var lw := minf(W * 0.8, P.style.ref_w(_content.size) * 0.4)
+	var logo_box := Rect2((W - lw) / 2.0, top + H * 0.34, lw, H * 0.32)
 	_launch_logo.position = logo_box.position
 	_launch_logo.size = logo_box.size
 	_launch_logo.texture = null
@@ -205,26 +226,35 @@ func _show_launch_overlay(g: PGame) -> void:
 func _layout() -> void:
 	var vs := get_viewport_rect().size
 	var r := Rect2(Vector2.ZERO, vs)
+	var taco := P.style.taco_mode > 0 and P.style.is_portrait(vs)
+	if taco:
+		# The controller covers the lower part of the phone: draw nothing there.
+		r = Rect2(0, 0, vs.x, vs.y * (1.0 - P.style.taco_mode / 100.0))
+	if P.style.overscan > 0:
+		# CRT TVs crop the picture edges: keep the UI inside the visible area.
+		var inset := r.size * (P.style.overscan / 100.0)
+		r = r.grow_individual(-inset.x, -inset.y, -inset.x, -inset.y)
 	if P.style.aspect > 0.0:
 		var want := P.style.aspect
-		if vs.x / vs.y > want:
-			var w := vs.y * want
-			r = Rect2((vs.x - w) / 2.0, 0, w, vs.y)
+		if r.size.x / r.size.y > want:
+			var w := r.size.y * want
+			r = Rect2(r.position.x + (r.size.x - w) / 2.0, r.position.y, w, r.size.y)
 		else:
-			var h := vs.x / want
-			r = Rect2(0, (vs.y - h) / 2.0, vs.x, h)
+			var h := r.size.x / want
+			r = Rect2(r.position.x, r.position.y + (r.size.y - h) / 2.0, r.size.x, h)
+	_bg.color = Color.BLACK if taco else P.style.background
 	_content.position = r.position
 	_content.size = r.size
-	var H := r.size.y
+	var H := P.style.ref_h(r.size)
 	var help_h := P.style.u(0.045, H)
 	var help_space := help_h if P.style.show_button_guide else 0.0
-	_help.position = Vector2(0, H - help_h)
+	_help.position = Vector2(0, r.size.y - help_h)
 	_help.size = Vector2(r.size.x, help_h)
 	_help.queue_redraw()
 	_clock.position = Vector2(r.size.x * 0.016, H * 0.008)
 	_clock.add_theme_font_size_override("font_size", P.style.fs(0.03, H))
 	var toast_h := P.style.u(0.05, H)
-	_toast.position = Vector2(0, H - help_space - P.style.u(0.025, H) - toast_h)
+	_toast.position = Vector2(0, r.size.y - help_space - P.style.u(0.025, H) - toast_h)
 	_toast.size = Vector2(r.size.x, toast_h)
 	_toast.add_theme_font_size_override("font_size", P.style.fs(0.028, H))
 
@@ -306,7 +336,7 @@ func _update_help() -> void:
 	if _view == "systems":
 		_help.set_entries([["start", "Options"], ["dpad", "Choose"], ["south", "Select"], ["west", "Random"]])
 	else:
-		_help.set_entries([["start", "Options"], ["south", "Launch"], ["east", "Back"], ["north", "Favorite"], ["west", "Random"], ["lr", "Page"]])
+		_help.set_entries([["start", "Options"], ["south", "Launch"], ["east", "Back"], ["north", "Favorite"], ["west", "Random"], ["lr", "Page"], ["lr2", "System"]])
 
 
 # ------------------------------------------------------------------ input
@@ -379,8 +409,28 @@ func _dispatch(action: String) -> void:
 			_options.open(null, null)
 			return
 		_systems.handle(action)
+	elif action == "p_prev_system" or action == "p_next_system":
+		_cycle_system(-1 if action == "p_prev_system" else 1)
 	else:
 		_gamelist.handle(action)
+
+
+## L2/R2 in a gamelist: open the previous/next system or collection, skipping
+## ones that are empty or still loading.
+func _cycle_system(dir: int) -> void:
+	var entries := _systems.entries
+	var cur := _gamelist.system
+	var n := entries.size()
+	var i := entries.find(cur)
+	if n < 2 or i < 0:
+		return
+	for step in range(1, n):
+		var s := entries[wrapi(i + dir * step, 0, n)]
+		if s.loaded and not s.games.is_empty():
+			P.sounds.play("systembrowse")
+			_systems.select_id(s.id)
+			_open_system(s)
+			return
 
 
 func _notification(what: int) -> void:
@@ -393,6 +443,15 @@ func _notification(what: int) -> void:
 
 func _quit() -> void:
 	P.save_state()
+	if Engine.has_singleton("AndroidRuntime"):
+		# get_tree().quit() segfaults inside Godot's own cleanup on Android
+		# (4.7.2), which makes the system show its "app keeps crashing" dialog.
+		# The same crash happens when Android destroys the activity, so remove
+		# the task and kill the process before the engine's cleanup can run.
+		# State is already saved; SIGKILL doesn't count as a crash.
+		Engine.get_singleton("AndroidRuntime").getActivity().finishAndRemoveTask()
+		OS.kill(OS.get_process_id())
+		return
 	get_tree().quit()
 
 
@@ -426,7 +485,7 @@ func _on_setting_changed(key: String) -> void:
 			_gamelist._layout()
 		"opacity":
 			_wallpaper.modulate.a = P.style.wallpaper_opacity
-		"ui_scale":
+		"ui_scale", "grid_columns", "taco_mode":
 			_layout()
 			_systems._layout()
 			_gamelist._layout()

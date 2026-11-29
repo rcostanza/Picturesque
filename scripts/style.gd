@@ -31,6 +31,8 @@ var tile_radius := 0.035
 var gamelist_media := PackedStringArray()
 var flipped := false
 var show_button_guide := true
+var taco_mode := 0  # portrait: percent of the screen bottom that stays black (0 = off)
+var overscan := 0.0  # percent of the screen size kept empty on each edge, for CRT TVs (0 = off)
 var aspect := 0.0  # 0 = auto, otherwise width / height
 
 
@@ -81,6 +83,8 @@ func load_from(c: PConfig) -> void:
 	show_description = bool(c.get_value("theme", "show_description"))
 	show_rating = bool(c.get_value("theme", "show_rating"))
 	show_button_guide = bool(c.get_value("theme", "show_button_guide"))
+	taco_mode = clampi(int(c.get_value("theme", "taco_mode")), 0, TACO_MAX)
+	overscan = clampf(float(c.get_value("theme", "overscan")), 0.0, OVERSCAN_MAX)
 	var a := str(c.get_value("theme", "aspect"))
 	if a.find(":") != -1:
 		var w := a.get_slice(":", 0).to_float()
@@ -139,6 +143,34 @@ func columns() -> int:
 		return clampi(roundi(7.0 * px / full / ui_scale), 2, 10)
 	var inches := float(px) / dpi / ui_scale  # a bigger UI gets fewer, larger tiles
 	return clampi(roundi(2.0 + inches / 5.0), 2, 10)
+
+
+## Largest taco_mode percent (the UI needs some room left).
+const TACO_MAX := 60
+## Largest overscan percent per edge.
+const OVERSCAN_MAX := 20.0
+
+
+## True when the area is taller than wide (a phone held upright).
+func is_portrait(sz: Vector2) -> bool:
+	return sz.y > sz.x
+
+
+## Reference "screen height" that text and UI parts are sized from. Landscape:
+## the real height. Portrait: what a 16:9-ish landscape column of that width
+## would have (capped so it never takes more than about half the screen), so
+## text doesn't balloon to the full portrait height.
+func ref_h(sz: Vector2) -> float:
+	if not is_portrait(sz):
+		return sz.y
+	return minf(sz.x * 1.125, sz.y * 0.55)
+
+
+## Reference "screen width" matching ref_h (the real width in landscape).
+func ref_w(sz: Vector2) -> float:
+	if not is_portrait(sz):
+		return sz.x
+	return ref_h(sz) * 16.0 / 9.0
 
 
 ## Font pixel size for a size given as a fraction of screen height.
