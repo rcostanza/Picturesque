@@ -1,0 +1,18 @@
+# Godot
+.godot/
+*.tmp
+
+# Build output
+build/
+
+# Local, machine-specific configuration (copy picturesque.example.cfg)
+/picturesque.cfg
+
+# Android signing
+*.keystore
+*.jks
+*.apk
+*.apk.idsig
+
+# Python
+__pycache__/
